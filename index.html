@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Tes Kepribadian POLRI</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background:#f5f6fa;
+      margin:0;
+      padding:0;
+      color:#333;
+    }
+    .container {
+      max-width:960px;
+      margin:30px auto;
+      background:#fff;
+      border-radius:8px;
+      box-shadow:0 2px 8px rgba(0,0,0,0.08);
+      padding:24px 32px 32px;
+    }
+    h1 {
+      font-size:22px;
+      margin-bottom:4px;
+      color:#1f3b64;
+    }
+    .sub {
+      font-size:13px;
+      color:#666;
+      margin-bottom:20px;
+    }
+    .progress {
+      margin:10px 0 20px;
+      height:8px;
+      background:#e1e5ec;
+      border-radius:4px;
+      overflow:hidden;
+    }
+    .progress-bar {
+      height:8px;
+      width:0%;
+      background:#1f8ef1;
+      transition:width 0.3s ease;
+    }
+    .hidden {
+      display:none;
+    }
+    .footer-note {
+      font-size:11px;
+      color:#777;
+      margin-top:10px;
+    }
+
+    /* Likert tombol horizontal */
+    .likert-row {
+      display:flex;
+      gap:8px;
+      margin-top:10px;
+    }
+    .likert-option {
+      flex:1;
+      position:relative;
+    }
+    .likert-option input[type="radio"] {
+      position:absolute;
+      opacity:0;
+      pointer-events:none;
+    }
+    .likert-option span {
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:10px 6px;
+      border-radius:6px;
+      border:1px solid #cbd5e0;
+      background:#f7fafc;
+      font-size:13px;
+      text-align:center;
+      cursor:pointer;
+      transition:all 0.2s ease;
+      min-height:42px;
+    }
+    .likert-option span:hover {
+      background:#edf2f7;
+    }
+    .likert-option input[type="radio"]:checked + span {
+      background:#1f8ef1;
+      color:#fff;
+      border-color:#1f8ef1;
+      box-shadow:0 0 0 1px rgba(31,142,241,0.4);
+    }
+
+    @media(max-width:768px){
+      .container{padding:16px;}
+      .likert-row{flex-direction:column;}
+    }
+
+    .analisis-box {
+      margin-top:20px;
+      padding:12px 14px;
+      border-radius:6px;
+      background:#f8fafc;
+      border:1px solid #e2e8f0;
+      font-size:13px;
+      line-height:1.5;
+    }
+    .analisis-box h3 {
+      margin:0 0 6px;
+      font-size:14px;
+      color:#1f3b64;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>Tes Kepribadian POLRI</h1>
+  <div class="sub">
+    Jawablah sesuai kondisi Anda. Pilih satu jawaban, maka soal berikutnya akan muncul otomatis.
+  </div>
+
+  <div class="progress">
+    <div class="progress-bar" id="progressBar"></div>
+  </div>
+  <div class="sub" id="progressText">Soal 0 / 180</div>
+
+  <div id="blokSoal">
+    <div id="teksSoal" style="margin:12px 0 8px;font-size:15px;"></div>
+    <div id="opsiLikert"></div>
+  </div>
+
+  <div id="hasilWrapper" class="hidden" style="margin-top:30px;">
+    <h2 style="font-size:18px;color:#1f3b64;margin-bottom:8px;">Ringkasan Skor Per Indikator</h2>
+    <p style="font-size:13px;color:#555;margin-top:0;">
+      Grafik menunjukkan persentase skor dan rata-rata skala Likert (1–5) tiap indikator.
+    </p>
+    <canvas id="chartIndikator" height="120"></canvas>
+
+    <div id="analisisPsikologis" class="analisis-box"></div>
+
+    <div class="footer-note">
+      Catatan: Interpretasi ini bersifat rahasia. hanya untuk testee dan konselor.
+    </div>
+  </div>
+</div>
+
+<script>
+// ====== ID PESERTA & SESI (ISI DARI PHP) ======
+const ID_PESERTA = 1; // nanti diganti: <?php echo (int)$_SESSION['peserta_id']; ?>
+const ID_SESI    = 0; // kalau belum pakai sesi, bisa 0
+
+// =================== BANK ITEM ===================
+const itemBank = {
+  prosocial: { /* ... isi seperti semula ... */ },
+  self_confidence: { /* ... */ },
+  adjustment: { /* ... */ },
+  emotional_stability: { /* ... */ },
+  decision_making: { /* ... */ },
+  achievement_motive: { /* ... */ }
+};
+// (Untuk menghemat tempat, bagian itemBank Anda yang panjang tetap persis seperti kode sebelumnya)
+
+
+// =================== LOGIKA TES ===================
+const likertScaleValues = [1,2,3,4,5];
+const indikatorList = [
+  { key: 'prosocial',           label: 'Perilaku Prososial' },
+  { key: 'self_confidence',     label: 'Kepercayaan Diri' },
+  { key: 'adjustment',          label: 'Penyesuaian Diri' },
+  { key: 'emotional_stability', label: 'Stabilitas Emosi' },
+  { key: 'decision_making',     label: 'Pengambilan Keputusan' },
+  { key: 'achievement_motive',  label: 'Motif Berprestasi' }
+];
+
+let semuaItem = [];
+indikatorList.forEach(ind => {
+  const bank = itemBank[ind.key];
+  bank.positive.forEach(text => {
+    semuaItem.push({ indikator: ind.key, valensi: "pos", teks: text });
+  });
+  bank.negative.forEach(text => {
+    semuaItem.push({ indikator: ind.key, valensi: "neg", teks: text });
+  });
+});
+
+function shuffle(array){
+  for(let i = array.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i+1));
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+  return array;
+}
+semuaItem = shuffle(semuaItem);
+
+const totalItem = semuaItem.length;
+const jawaban = [];
+let currentIndex = 0;
+
+const teksSoalEl   = document.getElementById('teksSoal');
+const opsiLikertEl = document.getElementById('opsiLikert');
+const progressBar  = document.getElementById('progressBar');
+const progressText = document.getElementById('progressText');
+
+function renderSoal(index){
+  if(index >= totalItem){
+    selesaiTes();
+    return;
+  }
+  const item = semuaItem[index];
+  teksSoalEl.textContent = (index+1)+". "+item.teks;
+
+  opsiLikertEl.innerHTML = "";
+  const row = document.createElement('div');
+  row.className = 'likert-row';
+
+  likertScaleValues.forEach(val => {
+    const wrapper = document.createElement('label');
+    wrapper.className = 'likert-option';
+
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'likert';
+    input.value = val;
+
+    input.addEventListener('change', function(){
+      simpanJawaban(index, item, parseInt(this.value,10));
+      currentIndex++;
+      updateProgress();
+      setTimeout(() => renderSoal(currentIndex), 150);
+    });
+
+    const span = document.createElement('span');
+    let teksLabel = "";
+    if(val === 1) teksLabel = "Sangat Tidak Setuju";
+    if(val === 2) teksLabel = "Tidak Setuju";
+    if(val === 3) teksLabel = "Kadang-kadang";
+    if(val === 4) teksLabel = "Setuju";
+    if(val === 5) teksLabel = "Sangat Setuju";
+    span.textContent = teksLabel;
+
+    wrapper.appendChild(input);
+    wrapper.appendChild(span);
+    row.appendChild(wrapper);
+  });
+
+  opsiLikertEl.appendChild(row);
+  updateProgress();
+}
+
+function updateProgress(){
+  const answered = jawaban.length;
+  const percent = (answered / totalItem) * 100;
+  progressBar.style.width = percent + "%";
+  progressText.textContent = "Soal "+answered+" / "+totalItem;
+}
+
+function simpanJawaban(index, item, nilai){
+  jawaban.push({
+    index: index,
+    indikator: item.indikator,
+    valensi: item.valensi,
+    nilai_asli: nilai
+  });
+}
+
+function selesaiTes(){
+  const skor = {};
+  indikatorList.forEach(ind => {
+    skor[ind.key] = { total:0, count:0 };
+  });
+
+  jawaban.forEach(j => {
+    let n = j.nilai_asli;
+    if(j.valensi === 'neg'){
+      n = 6 - n;
+    }
+    skor[j.indikator].total += n;
+    skor[j.indikator].count += 1;
+  });
+
+  const labels = indikatorList.map(i => i.label);
+
+  const meanLikert = {};
+  const percentData = indikatorList.map(i => {
+    if(skor[i.key].count === 0){
+      meanLikert[i.key] = 0;
+      return 0;
+    }
+    const mean = skor[i.key].total / skor[i.key].count;
+    meanLikert[i.key] = mean;
+    const pct = ((mean - 1) / 4) * 100;
+    return Number(pct.toFixed(1));
+  });
+
+  document.getElementById('blokSoal').classList.add('hidden');
+  document.getElementById('hasilWrapper').classList.remove('hidden');
+  buatChart(labels, percentData, meanLikert);
+  tampilkanAnalisis(percentData, meanLikert);
+}
+
+function kategoriPersen(p){
+  if(p < 40) return "Rendah";
+  if(p < 60) return "Sedang";
+  if(p < 80) return "Tinggi";
+  return "Sangat tinggi";
+}
+
+function buatChart(labels, percentData, meanLikert){
+  const ctx = document.getElementById('chartIndikator').getContext('2d');
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          type: 'bar',
+          label: 'Skor (%)',
+          data: percentData,
+          backgroundColor: 'rgba(31, 142, 241, 0.6)',
+          borderColor: 'rgba(31, 142, 241, 1)',
+          borderWidth: 1,
+          borderRadius: 4,
+          order: 2
+        },
+        {
+          type: 'line',
+          label: 'Mean Likert (1–5)',
+          data: labels.map((_, idx) => {
+            const key = indikatorList[idx].key;
+            return Number(meanLikert[key].toFixed(2));
+          }),
+          borderColor: 'rgba(237, 137, 54, 1)',
+          backgroundColor: 'rgba(237, 137, 54, 0.2)',
+          tension: 0.3,
+          yAxisID: 'y2',
+          order: 1
+        }
+      ]
+    },
+    options: {
+      responsive:true,
+      interaction:{ mode:'index', intersect:false },
+      scales: {
+        y: {
+          beginAtZero:true,
+          min:0,
+          max:100,
+          ticks:{ stepSize:20 },
+          title:{ display:true, text:'Persentase (%)' }
+        },
+        y2: {
+          beginAtZero:true,
+          min:1,
+          max:5,
+          position:'right',
+          grid:{ drawOnChartArea:false },
+          ticks:{ stepSize:1 },
+          title:{ display:true, text:'Skala Likert (1–5)' }
+        }
+      },
+      plugins: {
+        legend:{ display:true }
+      }
+    }
+  });
+}
+
+// =================== ANALISIS PSIKOLOGIS + NILAI KOMPOSIT ===================
+function tampilkanAnalisis(percentData, meanLikert){
+  const el = document.getElementById('analisisPsikologis');
+  const profil = {};
+  let sumPct = 0;
+
+  indikatorList.forEach((ind, idx) => {
+    const pct = percentData[idx];
+    sumPct += pct;
+    profil[ind.key] = {
+      label: ind.label,
+      pct: pct,
+      cat: kategoriPersen(pct),
+      mean: meanLikert[ind.key]
+    };
+  });
+
+  const avgPct = percentData.length ? sumPct / percentData.length : 0;
+  const nilaiKepribadianTotal = Number(avgPct.toFixed(1));
+
+  let kategoriGlobal = "";
+  let catTextGlobal = "";
+
+  if(avgPct < 40){
+    kategoriGlobal = "Profil Tidak Sesuai / Risiko Tinggi";
+    catTextGlobal = "Rata-rata skor kepribadian berada pada kategori rendah. Perlu asesmen lanjutan dan belum direkomendasikan untuk penugasan dengan tekanan sosial atau emosional tinggi.";
+  } else if(avgPct < 55){
+    kategoriGlobal = "Profil Rentan (Perlu Pendalaman)";
+    catTextGlobal = "Rata-rata skor menunjukkan kerentanan pada beberapa aspek. Diperlukan pendalaman lebih lanjut dan program pembinaan khusus sebelum penempatan pada tugas kritis.";
+  } else if(avgPct < 70){
+    kategoriGlobal = "Profil Cukup Sesuai (Perlu Pembinaan Terarah)";
+    catTextGlobal = "Secara umum profil kepribadian cukup sesuai, namun masih ada area yang perlu diperkuat melalui pelatihan, supervisi, dan monitoring rutin.";
+  } else {
+    kategoriGlobal = "Profil Sangat Sesuai";
+    catTextGlobal = "Profil kepribadian secara keseluruhan mendukung tugas kepolisian, dengan kekuatan yang relatif konsisten di sebagian besar indikator.";
+  }
+
+  const pro = profil['prosocial'];
+  const emo = profil['emotional_stability'];
+  const dec = profil['decision_making'];
+  const ach = profil['achievement_motive'];
+  const adj = profil['adjustment'];
+  const sc  = profil['self_confidence'];
+
+  let catTambahan = "";
+  if(pro.pct >= 70 && emo.pct >= 70){
+    catTambahan += "Kombinasi perilaku prososial dan stabilitas emosi yang tinggi mendukung interaksi langsung dengan masyarakat dan penanganan situasi tekanan tinggi secara tenang.\n";
+  } else if(pro.pct < 50){
+    catTambahan += "Skor prososial yang relatif rendah menunjukkan perlunya penguatan empati, kepedulian, dan orientasi pelayanan masyarakat.\n";
+  }
+  if(emo.pct < 50){
+    catTambahan += "Stabilitas emosi yang rendah atau sedang perlu mendapat perhatian, khususnya dalam pengelolaan stres, kemarahan, dan respons terhadap provokasi.\n";
+  }
+  if(dec.pct >= 70 && ach.pct >= 70){
+    catTambahan += "Kemampuan pengambilan keputusan dan motif berprestasi yang baik mendukung kemandirian, inisiatif, dan akuntabilitas dalam pelaksanaan tugas.\n";
+  } else if(dec.pct < 50){
+    catTambahan += "Perlu penguatan dalam pengambilan keputusan, terutama terkait keberanian bertindak, analisis risiko, dan konsistensi terhadap prosedur.\n";
+  }
+  if(adj.pct >= 70 && sc.pct >= 70){
+    catTambahan += "Penyesuaian diri dan kepercayaan diri yang baik menunjukkan potensi adaptasi tinggi terhadap lingkungan, aturan, dan dinamika tugas kepolisian.\n";
+  } else if(adj.pct < 50){
+    catTambahan += "Penyesuaian diri yang rendah menandakan perlunya dukungan dalam menghadapi perubahan aturan, penempatan baru, dan perbedaan cara kerja.\n";
+  }
+
+  let html = "";
+  html += "<h3>Ringkasan Profil Global</h3>";
+  html += "<p><b>Nilai kepribadian (komposit):</b> "+nilaiKepribadianTotal+"%.</p>";
+  html += "<p><b>Kategori global:</b> "+kategoriGlobal+".</p>";
+  html += "<p>"+catTextGlobal+"</p>";
+
+  html += "<h3>Profil Per Indikator</h3>";
+  html += "<ul>";
+  // ... (isi penjelasan per indikator sama seperti kode Anda semula) ...
+  // (demi singkat, tidak diulang penuh di sini, tinggal dipertahankan)
+
+  html += "</ul>";
+
+  if(catTambahan.trim() !== ""){
+    html += "<h3>Poin Penting Tambahan</h3>";
+    html += "<p>"+catTambahan.replace(/\n/g,"<br>")+"</p>";
+  }
+
+  el.innerHTML = html;
+
+  // ====== KIRIM NILAI KE SERVER ======
+  const formData = new FormData();
+  formData.append('id_peserta', ID_PESERTA);
+  formData.append('id_sesi', ID_SESI);
+
+  formData.append('nilai_komposit', nilaiKepribadianTotal);
+
+  formData.append('prosocial_pct', pro.pct.toFixed(2));
+  formData.append('self_confidence_pct', sc.pct.toFixed(2));
+  formData.append('adjustment_pct', adj.pct.toFixed(2));
+  formData.append('emotional_stability_pct', emo.pct.toFixed(2));
+  formData.append('decision_making_pct', dec.pct.toFixed(2));
+  formData.append('achievement_motive_pct', ach.pct.toFixed(2));
+
+  formData.append('keterangan_global', kategoriGlobal);
+
+  fetch('simpan_hasil_kepribadian.php', {
+    method: 'POST',
+    body: formData
+  }).then(res => res.text()).then(txt => {
+    console.log('Simpan kepribadian:', txt);
+    // jika nanti mau kembali ke controller sesi:
+    // window.location.href = 'mulai_psikotest.php?id_sesi=' + ID_SESI;
+  });
+}
+
+// mulai tes
+renderSoal(currentIndex);
+</script>
+</body>
+</html>
